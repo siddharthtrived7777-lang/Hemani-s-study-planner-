@@ -734,7 +734,7 @@ export function createDemoSeedState(todayIso: string = getTodayIso()): StudyPlan
   ];
 
   return {
-    version: 3,
+    version: 4,
     studentName: 'Hemani',
     examName: 'GSEB SSC Board Exam',
     examDate: defaultExamDate,
@@ -752,9 +752,34 @@ export function createDemoSeedState(todayIso: string = getTodayIso()): StudyPlan
   };
 }
 
-export function createEmptyFreshState(todayIso: string = getTodayIso()): StudyPlannerState {
+export function createFreshWithExamsState(
+  todayIso: string = getTodayIso(),
+  preservedExams?: ExamScorecard[]
+): StudyPlannerState {
+  const defaultExams = createDemoSeedState(todayIso).exams;
   return {
-    version: 3,
+    version: 4,
+    studentName: 'Hemani',
+    examName: 'GSEB SSC Board Exam',
+    examDate: '',
+    dailyGoalMinutes: 240,
+    weeklyTargetHours: 28,
+    darkMode: false,
+    chapters: DEFAULT_CLASS10_CHAPTERS.map((c) => ({ ...c })),
+    chapterStatuses: {},
+    entries: [],
+    revisions: [],
+    exams: preservedExams !== undefined ? preservedExams : defaultExams,
+    focusTasks: [],
+    tomorrowGoals: [],
+    savedRoadmap: null,
+  };
+}
+
+export function createEmptyFreshState(todayIso: string = getTodayIso()): StudyPlannerState {
+  void todayIso;
+  return {
+    version: 4,
     studentName: 'Hemani',
     examName: 'GSEB SSC Board Exam',
     examDate: '',

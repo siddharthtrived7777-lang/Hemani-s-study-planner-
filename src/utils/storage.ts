@@ -1,7 +1,17 @@
-import { ConfidenceLevel, StudyEntry, StudyPlannerState, StudyType } from '../types';
-import { createDemoSeedState, createEmptyFreshState, getTodayIso } from '../data/class10Data';
+import { ConfidenceLevel, ExamScorecard, StudyEntry, StudyPlannerState, StudyType } from '../types';
+import {
+  createDemoSeedState,
+  createEmptyFreshState,
+  createFreshWithExamsState,
+  getTodayIso,
+} from '../data/class10Data';
 
-const STORAGE_KEY = 'hemani_class10_study_planner_v3';
+const STORAGE_KEY = 'hemani_class10_study_planner_v4';
+const LEGACY_KEYS = [
+  'hemani_class10_study_planner_v3',
+  'hemani_class10_study_planner_v2',
+  'hemani_class10_study_planner_v1',
+];
 
 function normalizeStudyType(raw: unknown): StudyType {
   switch (raw) {
@@ -45,38 +55,62 @@ function normalizeEntry(entry: StudyEntry): StudyEntry {
   };
 }
 
+function readLegacyExams(): { exams?: ExamScorecard[]; darkMode?: boolean } {
+  for (const key of LEGACY_KEYS) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<StudyPlannerState>;
+      if (parsed && Array.isArray(parsed.exams)) {
+        return {
+          exams: parsed.exams,
+          darkMode: typeof parsed.darkMode === 'boolean' ? parsed.darkMode : undefined,
+        };
+      }
+    } catch {
+      // Ignore corrupt legacy entry
+    }
+  }
+  return {};
+}
+
 export function loadPlannerState(): StudyPlannerState {
+  const todayIso = getTodayIso();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const seeded = createDemoSeedState(getTodayIso());
-      savePlannerState(seeded);
-      return seeded;
+      // Fresh start keeping only previously recorded exam scores (or default exam scores if none)
+      const legacy = readLegacyExams();
+      const fresh = createFreshWithExamsState(todayIso, legacy.exams);
+      if (typeof legacy.darkMode === 'boolean') {
+        fresh.darkMode = legacy.darkMode;
+      }
+      savePlannerState(fresh);
+      return fresh;
     }
     const parsed = JSON.parse(raw) as Partial<StudyPlannerState>;
     if (!parsed || !Array.isArray(parsed.chapters) || !Array.isArray(parsed.entries)) {
-      const seeded = createDemoSeedState(getTodayIso());
-      savePlannerState(seeded);
-      return seeded;
+      const fresh = createFreshWithExamsState(todayIso);
+      savePlannerState(fresh);
+      return fresh;
     }
-    const fallback = createDemoSeedState(getTodayIso());
+    const fallback = createFreshWithExamsState(todayIso, []);
     return {
       ...fallback,
       ...parsed,
-      version: 3,
+      version: 4,
       weeklyTargetHours: Number(parsed.weeklyTargetHours) || 28,
       chapters: parsed.chapters,
       entries: parsed.entries.map(normalizeEntry),
-      revisions: Array.isArray(parsed.revisions) ? parsed.revisions : fallback.revisions,
+      revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
       exams: Array.isArray(parsed.exams) ? parsed.exams : fallback.exams,
-      focusTasks: Array.isArray(parsed.focusTasks) ? parsed.focusTasks : fallback.focusTasks,
-      tomorrowGoals: Array.isArray(parsed.tomorrowGoals)
-        ? parsed.tomorrowGoals
-        : fallback.tomorrowGoals,
-      chapterStatuses: parsed.chapterStatuses ?? fallback.chapterStatuses,
+      focusTasks: Array.isArray(parsed.focusTasks) ? parsed.focusTasks : [],
+      tomorrowGoals: Array.isArray(parsed.tomorrowGoals) ? parsed.tomorrowGoals : [],
+      chapterStatuses: parsed.chapterStatuses ?? {},
+      savedRoadmap: parsed.savedRoadmap ?? null,
     };
   } catch {
-    return createDemoSeedState(getTodayIso());
+    return createFreshWithExamsState(todayIso);
   }
 }
 
@@ -86,6 +120,14 @@ export function savePlannerState(state: StudyPlannerState): void {
   } catch {
     // Ignore storage quota errors gracefully
   }
+}
+
+export function resetFreshKeepExams(currentState: StudyPlannerState): StudyPlannerState {
+  const fresh = createFreshWithExamsState(getTodayIso(), currentState.exams);
+  fresh.darkMode = currentState.darkMode;
+  fresh.chapters = currentState.chapters;
+  savePlannerState(fresh);
+  return fresh;
 }
 
 export function resetToDemoState(): StudyPlannerState {
@@ -115,11 +157,11 @@ export function parseImportedPlannerJson(raw: string): StudyPlannerState | null 
     ) {
       return null;
     }
-    const fallback = createDemoSeedState(getTodayIso());
+    const fallback = createFreshWithExamsState(getTodayIso(), []);
     return {
       ...fallback,
       ...parsed,
-      version: 3,
+      version: 4,
       weeklyTargetHours: Number(parsed.weeklyTargetHours) || 28,
       chapters: parsed.chapters,
       entries: parsed.entries.map(normalizeEntry),
@@ -128,6 +170,7 @@ export function parseImportedPlannerJson(raw: string): StudyPlannerState | null 
       focusTasks: Array.isArray(parsed.focusTasks) ? parsed.focusTasks : [],
       tomorrowGoals: Array.isArray(parsed.tomorrowGoals) ? parsed.tomorrowGoals : [],
       chapterStatuses: parsed.chapterStatuses ?? {},
+      savedRoadmap: parsed.savedRoadmap ?? null,
     };
   } catch {
     return null;

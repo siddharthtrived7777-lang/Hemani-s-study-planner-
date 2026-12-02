@@ -30,10 +30,10 @@ interface SyllabusViewProps {
 type TrackerStage = 'not_started' | 'studying' | 'in_revision' | 'mastered';
 
 export const SyllabusView: React.FC<SyllabusViewProps> = ({
-  chapters,
-  chapterStatuses,
-  entries,
-  revisions,
+  chapters = [],
+  chapterStatuses = {},
+  entries = [],
+  revisions = [],
   examDate,
   todayIso,
   selectedSubject,
