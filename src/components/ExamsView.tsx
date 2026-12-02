@@ -1,16 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Award,
+  ChevronDown,
+  ChevronUp,
   Plus,
+  RotateCcw,
+  Sparkles,
   Trash2,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
-  Cell,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -18,203 +19,302 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Class10Subject, ExamScorecard, ExamType, SubjectExamMark } from '../types';
-import { EXAM_TYPES, SUBJECTS, SUBJECT_META, getTodayIso } from '../data/class10Data';
+import {
+  Chapter,
+  Class10Subject,
+  ExamScorecard,
+  ExamType,
+  MistakeChapterRef,
+  SubjectExamMark,
+} from '../types';
+import { SUBJECTS, SUBJECT_META, getTodayIso } from '../data/class10Data';
 import { buildExamTrendData, computeExamSummary, formatShortDate } from '../utils/studyEngine';
-import { SubjectIcon } from './SubjectIcon';
+import { PageHeader } from './PageHeader';
+import { SubjectIcon, getChapterTextClass } from './SubjectIcon';
 
 interface ExamsViewProps {
   exams: ExamScorecard[];
-  autoOpenAdd?: boolean;
+  chapters: Chapter[];
+  examDate: string;
+  todayIso: string;
+  onUpdateExamDate: (newDate: string) => void;
   onAddExam: (exam: Omit<ExamScorecard, 'id'>) => void;
   onDeleteExam: (id: string) => void;
+  onScheduleChapterRevisions: (chapter: Chapter) => void;
+  onLogForChapter: (subject: Class10Subject, chapterId?: string) => void;
 }
 
+const EXAM_TYPES: ExamType[] = ['Unit Test', 'Pre-Board', 'GSEB Board Exam', 'Practice Test'];
+
 export const ExamsView: React.FC<ExamsViewProps> = ({
-  exams,
-  autoOpenAdd = false,
+  exams = [],
+  chapters = [],
+  examDate,
+  todayIso,
+  onUpdateExamDate,
   onAddExam,
   onDeleteExam,
+  onScheduleChapterRevisions,
+  onLogForChapter,
 }) => {
-  const [showForm, setShowForm] = useState(autoOpenAdd);
   const [title, setTitle] = useState('');
   const [examType, setExamType] = useState<ExamType>('Unit Test');
   const [date, setDate] = useState(getTodayIso());
-  const [defaultMax, setDefaultMax] = useState('80');
-  const [marks, setMarks] = useState<Record<Class10Subject, { obtained: string; max: string }>>({
-    English: { obtained: '70', max: '80' },
-    Science: { obtained: '68', max: '80' },
-    Mathematics: { obtained: '67', max: '80' },
-    Sanskrit: { obtained: '72', max: '80' },
-    Gujarati: { obtained: '74', max: '80' },
-    'Social Science': { obtained: '71', max: '80' },
-  });
-  const [weakChaptersInput, setWeakChaptersInput] = useState('');
+  const [achievedMarks, setAchievedMarks] = useState('82');
+  const [maxMarks, setMaxMarks] = useState('100');
   const [notes, setNotes] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const sortedDesc = [...exams].sort((a, b) => b.date.localeCompare(a.date));
-  const trendData = buildExamTrendData(exams);
-  const latestExam = sortedDesc[0] ?? null;
-  const latestSummary = latestExam ? computeExamSummary(latestExam) : null;
+  // Optional 6-subject breakdown
+  const [showSubjectSplit, setShowSubjectSplit] = useState(false);
+  const [subjectScores, setSubjectScores] = useState<
+    Record<Class10Subject, { obtained: string; maxMarks: string }>
+  >({
+    English: { obtained: '', maxMarks: '80' },
+    Science: { obtained: '', maxMarks: '80' },
+    Mathematics: { obtained: '', maxMarks: '80' },
+    Sanskrit: { obtained: '', maxMarks: '80' },
+    Gujarati: { obtained: '', maxMarks: '80' },
+    'Social Science': { obtained: '', maxMarks: '80' },
+  });
 
-  const latestSubjectBars = latestExam
-    ? latestExam.subjectMarks.map((m) => ({
-        subject: SUBJECT_META[m.subject].shortLabel,
-        fullSubject: m.subject,
-        percent: m.maxMarks > 0 ? Math.round((m.obtained / m.maxMarks) * 100) : 0,
-        obtained: m.obtained,
-        maxMarks: m.maxMarks,
-        hex: SUBJECT_META[m.subject].hex,
-      }))
-    : [];
+  // Flag mistake chapters
+  const [mistakeSubject, setMistakeSubject] = useState<Class10Subject>('Science');
+  const [mistakeChapterId, setMistakeChapterId] = useState('');
+  const [flaggedMistakes, setFlaggedMistakes] = useState<MistakeChapterRef[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [scheduledNotice, setScheduledNotice] = useState<string | null>(null);
 
-  const applyMaxToAll = (val: string) => {
-    setDefaultMax(val);
-    setMarks((prev) => {
-      const next = { ...prev };
-      for (const s of SUBJECTS) {
-        next[s] = { ...prev[s], max: val };
+  const subjectChapters = useMemo(
+    () =>
+      chapters
+        .filter((c) => c.subject === mistakeSubject)
+        .sort((a, b) => a.order - b.order),
+    [chapters, mistakeSubject]
+  );
+
+  // Live accuracy calculation
+  const liveTotals = useMemo(() => {
+    if (showSubjectSplit) {
+      let obt = 0;
+      let max = 0;
+      for (const sub of SUBJECTS) {
+        const o = Number(subjectScores[sub].obtained);
+        const m = Number(subjectScores[sub].maxMarks);
+        if (!Number.isNaN(o) && subjectScores[sub].obtained !== '' && m > 0) {
+          obt += o;
+          max += m;
+        }
       }
-      return next;
-    });
+      if (max > 0) {
+        return { obt, max, pct: Math.round((obt / max) * 1000) / 10 };
+      }
+    }
+    const obt = Math.max(0, Number(achievedMarks) || 0);
+    const max = Math.max(1, Number(maxMarks) || 100);
+    return { obt, max, pct: Math.min(100, Math.round((obt / max) * 1000) / 10) };
+  }, [achievedMarks, maxMarks, showSubjectSplit, subjectScores]);
+
+  const handleAddMistakeChapter = () => {
+    const ch = chapters.find((c) => c.id === mistakeChapterId);
+    if (!ch) return;
+    if (flaggedMistakes.some((m) => m.chapterId === ch.id)) return;
+    setFlaggedMistakes((prev) => [
+      ...prev,
+      { subject: ch.subject, chapterId: ch.id, chapterName: ch.name },
+    ]);
+    setMistakeChapterId('');
+  };
+
+  const handleRemoveMistake = (chapterName: string) => {
+    setFlaggedMistakes((prev) => prev.filter((m) => m.chapterName !== chapterName));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setErrorMsg('Please enter an exam title (e.g. Pre-Board 2 or Unit Test 3).');
+      setFormError('Please enter an exam name (e.g. Unit Test 2, Pre-Board Maths).');
       return;
     }
+    setFormError(null);
 
     const subjectMarks: SubjectExamMark[] = [];
-    for (const sub of SUBJECTS) {
-      const maxNum = Number(marks[sub].max) || 0;
-      const obtNum = Number(marks[sub].obtained) || 0;
-      if (maxNum > 0) {
-        if (obtNum < 0 || obtNum > maxNum) {
-          setErrorMsg(`${sub}: marks obtained (${obtNum}) must be between 0 and ${maxNum}.`);
-          return;
+    if (showSubjectSplit) {
+      for (const sub of SUBJECTS) {
+        const o = Number(subjectScores[sub].obtained);
+        const m = Number(subjectScores[sub].maxMarks);
+        if (subjectScores[sub].obtained !== '' && !Number.isNaN(o) && m > 0) {
+          subjectMarks.push({ subject: sub, obtained: o, maxMarks: m });
         }
-        subjectMarks.push({ subject: sub, obtained: obtNum, maxMarks: maxNum });
       }
     }
-
-    if (subjectMarks.length === 0) {
-      setErrorMsg('Please enter marks for at least one subject.');
-      return;
-    }
-
-    setErrorMsg(null);
-    const weakChapters = weakChaptersInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
 
     onAddExam({
       title: title.trim(),
       examType,
-      date: date || getTodayIso(),
+      date,
+      achievedMarks: liveTotals.obt,
+      maxMarks: liveTotals.max,
       subjectMarks,
-      weakChapters,
+      weakChapters: flaggedMistakes.map((m) => m.chapterName),
+      mistakeChapters: flaggedMistakes,
       notes: notes.trim(),
     });
 
     setTitle('');
-    setWeakChaptersInput('');
     setNotes('');
-    setShowForm(false);
+    setFlaggedMistakes([]);
+  };
+
+  const sortedExams = useMemo(
+    () => [...exams].sort((a, b) => b.date.localeCompare(a.date)),
+    [exams]
+  );
+
+  const trendData = useMemo(() => buildExamTrendData(exams), [exams]);
+
+  // Recommendations aggregated from all flagged mistake chapters across exams
+  const recommendations = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        subject: Class10Subject;
+        chapterId?: string;
+        chapterName: string;
+        count: number;
+        lastExamTitle: string;
+      }
+    >();
+
+    for (const exam of sortedExams) {
+      const refs: MistakeChapterRef[] =
+        exam.mistakeChapters && exam.mistakeChapters.length > 0
+          ? exam.mistakeChapters
+          : exam.weakChapters.map((name) => {
+              const matched = chapters.find(
+                (c) => c.name.toLowerCase() === name.toLowerCase()
+              );
+              return {
+                subject: matched?.subject ?? 'Science',
+                chapterId: matched?.id,
+                chapterName: name,
+              };
+            });
+
+      for (const ref of refs) {
+        const key = `${ref.subject}::${ref.chapterName.toLowerCase()}`;
+        const prev = map.get(key);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          map.set(key, {
+            subject: ref.subject,
+            chapterId: ref.chapterId,
+            chapterName: ref.chapterName,
+            count: 1,
+            lastExamTitle: exam.title,
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [sortedExams, chapters]);
+
+  const handleTriggerRevision = (rec: {
+    subject: Class10Subject;
+    chapterId?: string;
+    chapterName: string;
+  }) => {
+    const matched =
+      (rec.chapterId ? chapters.find((c) => c.id === rec.chapterId) : undefined) ??
+      chapters.find(
+        (c) =>
+          c.subject === rec.subject &&
+          c.name.toLowerCase() === rec.chapterName.toLowerCase()
+      ) ?? {
+        id: `weak-${rec.subject}-${rec.chapterName}`,
+        name: rec.chapterName,
+        subject: rec.subject,
+        unit: 'Exam Revision',
+        board: SUBJECT_META[rec.subject].board,
+        order: 99,
+      };
+    onScheduleChapterRevisions(matched);
+    setScheduledNotice(`Spaced revision cycle scheduled for "${rec.chapterName}".`);
+    window.setTimeout(() => setScheduledNotice(null), 3000);
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Exam & Test Scorecard
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Track school unit tests, pre-boards, and GSEB Board Exam scores across all 6 subjects.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-2 self-start sm:self-auto whitespace-nowrap"
-        >
-          {showForm ? <X className="w-4 h-4" aria-hidden="true" /> : <Plus className="w-4 h-4" aria-hidden="true" />}
-          {showForm ? 'Close Form' : 'Add Exam Score'}
-        </button>
-      </div>
+    <div className="max-w-6xl mx-auto space-y-5 pb-10">
+      <PageHeader
+        title="Exam Scorecard Tracker"
+        subtitle="Register school unit tests, pre-boards & GSEB board exams, track score trends, and turn mistakes into revisions."
+        examDate={examDate}
+        todayIso={todayIso}
+        onUpdateExamDate={onUpdateExamDate}
+      />
 
-      {/* Add Exam Scorecard Form */}
-      {showForm && (
+      {scheduledNotice && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-xl bg-teal-600 text-white text-xs sm:text-sm font-semibold shadow-sm"
+        >
+          {scheduledNotice}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT COLUMN: LOG EXAM SCORE */}
         <form
           onSubmit={handleSubmit}
-          className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+          className="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4"
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Log School Test, Pre-Board, or Board Exam
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Award className="w-4 h-4 text-orange-500" aria-hidden="true" />
+              LOG EXAM SCORE
             </h2>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-500 dark:text-slate-400">Quick Max Marks:</span>
-              {['40', '80', '100'].map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => applyMaxToAll(val)}
-                  className={`px-2 py-1 rounded-md font-mono font-medium border ${
-                    defaultMax === val
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  /{val}
-                </button>
-              ))}
-            </div>
+            <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold tabular-nums">
+              Test score accuracy: {liveTotals.pct}%
+            </span>
           </div>
 
-          {errorMsg && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300"
-            >
-              {errorMsg}
-            </div>
+          {formError && (
+            <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+              {formError}
+            </p>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label
-                htmlFor="exam-title"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
-              >
-                Exam Title
-              </label>
-              <input
-                id="exam-title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Pre-Board Exam 2"
-                className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-              />
-            </div>
+          <div>
+            <label
+              htmlFor="exam-name-input"
+              className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+            >
+              Exam / Test Name
+            </label>
+            <input
+              id="exam-name-input"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Unit Test 2, Pre-Board Maths"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+            />
+          </div>
 
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label
-                htmlFor="exam-type"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                htmlFor="exam-type-select"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
               >
                 Exam Type
               </label>
               <select
-                id="exam-type"
+                id="exam-type-select"
                 value={examType}
                 onChange={(e) => setExamType(e.target.value as ExamType)}
-                className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
               >
                 {EXAM_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -223,328 +323,458 @@ export const ExamsView: React.FC<ExamsViewProps> = ({
                 ))}
               </select>
             </div>
-
             <div>
               <label
-                htmlFor="exam-date"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                htmlFor="exam-date-field"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
               >
                 Exam Date
               </label>
               <input
-                id="exam-date"
+                id="exam-date-field"
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white tabular-nums"
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white tabular-nums"
               />
             </div>
           </div>
 
-          {/* 6-Subject Marks Grid */}
-          <div>
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              Marks per Subject (set Max to 0 if a subject was not in this test)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {SUBJECTS.map((sub) => {
-                const m = SUBJECT_META[sub];
-                return (
-                  <div
-                    key={sub}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold mb-2" style={{ color: m.hex }}>
-                      <SubjectIcon subject={sub} className="w-3.5 h-3.5" />
-                      <span>{m.label}</span>
-                      {m.nativeLabel && <span className={m.scriptClass}>· {m.nativeLabel}</span>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={200}
-                        aria-label={`${sub} marks obtained`}
-                        value={marks[sub].obtained}
-                        onChange={(e) =>
-                          setMarks((prev) => ({
-                            ...prev,
-                            [sub]: { ...prev[sub], obtained: e.target.value },
-                          }))
-                        }
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white tabular-nums"
-                        placeholder="Scored"
-                      />
-                      <span className="text-slate-400 text-xs">/</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={200}
-                        aria-label={`${sub} max marks`}
-                        value={marks[sub].max}
-                        onChange={(e) =>
-                          setMarks((prev) => ({
-                            ...prev,
-                            [sub]: { ...prev[sub], max: e.target.value },
-                          }))
-                        }
-                        className="w-20 h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white tabular-nums"
-                        placeholder="Max"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label
-                htmlFor="exam-weak"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                htmlFor="achieved-marks-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
               >
-                Weak Chapters (comma-separated)
+                Achieved Marks
               </label>
               <input
-                id="exam-weak"
-                type="text"
-                value={weakChaptersInput}
-                onChange={(e) => setWeakChaptersInput(e.target.value)}
-                placeholder="e.g. Electricity, Triangles, Carbon and its Compounds"
-                className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                id="achieved-marks-input"
+                type="number"
+                min={0}
+                step="0.5"
+                value={achievedMarks}
+                onChange={(e) => setAchievedMarks(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold text-slate-900 dark:text-white tabular-nums"
               />
             </div>
-
             <div>
               <label
-                htmlFor="exam-notes"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                htmlFor="max-marks-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
               >
-                Reflection / Teacher Feedback
+                Maximum Marks
               </label>
               <input
-                id="exam-notes"
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="e.g. Improved presentation in Social Science"
-                className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                id="max-marks-input"
+                type="number"
+                min={1}
+                step="1"
+                value={maxMarks}
+                onChange={(e) => setMaxMarks(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold text-slate-900 dark:text-white tabular-nums"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          {/* Optional 6-Subject Breakdown */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
-              className="min-h-[44px] px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300"
+              onClick={() => setShowSubjectSplit((v) => !v)}
+              className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200"
             >
-              Cancel
+              <span>Optional: Enter Subject-Wise Marks (All 6 Subjects)</span>
+              {showSubjectSplit ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
-            <button
-              type="submit"
-              className="min-h-[44px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
-            >
-              Save Exam Scorecard
-            </button>
+            {showSubjectSplit && (
+              <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white dark:bg-slate-900">
+                {SUBJECTS.map((sub) => {
+                  const meta = SUBJECT_META[sub];
+                  return (
+                    <div
+                      key={sub}
+                      className="p-2 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5"
+                    >
+                      <div
+                        className="text-[11px] font-bold flex items-center gap-1.5"
+                        style={{ color: meta.hex }}
+                      >
+                        <SubjectIcon subject={sub} className="w-3.5 h-3.5" />
+                        <span>{meta.label}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Obt"
+                          aria-label={`${sub} obtained marks`}
+                          value={subjectScores[sub].obtained}
+                          onChange={(e) =>
+                            setSubjectScores((prev) => ({
+                              ...prev,
+                              [sub]: { ...prev[sub], obtained: e.target.value },
+                            }))
+                          }
+                          className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums"
+                        />
+                        <span className="text-slate-400 text-xs">/</span>
+                        <input
+                          type="number"
+                          min={1}
+                          placeholder="Max"
+                          aria-label={`${sub} maximum marks`}
+                          value={subjectScores[sub].maxMarks}
+                          onChange={(e) =>
+                            setSubjectScores((prev) => ({
+                              ...prev,
+                              [sub]: { ...prev[sub], maxMarks: e.target.value },
+                            }))
+                          }
+                          className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </form>
-      )}
 
-      {/* Charts Row: Overall Percentage Trend + Latest Exam Subject Breakdown */}
-      {exams.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <section className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-            <div className="flex items-center justify-between mb-4">
+          {/* Flag Mistake Chapters */}
+          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 p-3.5 space-y-2.5">
+            <div className="text-xs font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+              Flag Mistake Chapters (Recommends Revisions)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  Overall Percentage Trend
-                </h2>
+                <label
+                  htmlFor="mistake-sub-select"
+                  className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  1. CHOOSE SUBJECT
+                </label>
+                <select
+                  id="mistake-sub-select"
+                  value={mistakeSubject}
+                  onChange={(e) => {
+                    setMistakeSubject(e.target.value as Class10Subject);
+                    setMistakeChapterId('');
+                  }}
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  {SUBJECTS.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="mistake-ch-select"
+                  className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  2. MATCH CHAPTER
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    id="mistake-ch-select"
+                    value={mistakeChapterId}
+                    onChange={(e) => setMistakeChapterId(e.target.value)}
+                    className={`flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 ${getChapterTextClass(
+                      mistakeSubject
+                    )}`}
+                  >
+                    <option value="">Select chapter…</option>
+                    {subjectChapters.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.order}. {ch.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleAddMistakeChapter}
+                    disabled={!mistakeChapterId}
+                    aria-label="Add mistake chapter"
+                    className="h-9 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {flaggedMistakes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {flaggedMistakes.map((m) => {
+                  const meta = SUBJECT_META[m.subject];
+                  return (
+                    <span
+                      key={`${m.subject}-${m.chapterName}`}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold text-white ${getChapterTextClass(
+                        m.subject
+                      )}`}
+                      style={{ backgroundColor: meta.hex }}
+                    >
+                      <span>{m.chapterName}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMistake(m.chapterName)}
+                        aria-label={`Remove ${m.chapterName}`}
+                        className="hover:opacity-80"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label
+              htmlFor="exam-notes-input"
+              className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+            >
+              Reflection Notes (Optional)
+            </label>
+            <textarea
+              id="exam-notes-input"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="What went well and what to revise before the next test?"
+              className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white resize-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-extrabold shadow-sm transition-colors"
+          >
+            Save Exam Result
+          </button>
+        </form>
+
+        {/* RIGHT COLUMN: EXAM SCORECARD HISTORY + RECOMMENDATIONS BASED ON MISTAKES */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* EXAM SCORECARD HISTORY */}
+          <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                EXAM SCORECARD HISTORY
+              </h2>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                {exams.length} {exams.length === 1 ? 'Exam' : 'Exams'}
+              </span>
+            </div>
+
+            {trendData.length >= 2 && (
+              <div className="h-44 w-full pt-1">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={trendData} margin={{ top: 8, right: 14, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.5} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} unit="%" axisLine={false} />
+                    <Tooltip
+                      formatter={(val) => [`${val}%`, 'Score']}
+                      contentStyle={{ borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="percentage"
+                      stroke="#f97316"
+                      strokeWidth={3}
+                      dot={{ r: 4, fill: '#f97316', strokeWidth: 2, stroke: '#fff' }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+
+            {sortedExams.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-6 text-center space-y-1">
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                  No exam scorecards logged yet.
+                </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Progress across school unit tests, pre-boards & board exams
+                  Log your unit test or pre-board score on the left to start tracking progress.
                 </p>
               </div>
-              {latestSummary && (
-                <div className="text-right tabular-nums">
-                  <div className="font-mono text-xl font-bold text-indigo-600 dark:text-indigo-400">
-                    {latestSummary.percentage}%
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Latest score</div>
-                </div>
-              )}
-            </div>
+            ) : (
+              <div className="space-y-3">
+                {sortedExams.map((exam) => {
+                  const summary = computeExamSummary(exam);
+                  return (
+                    <article
+                      key={exam.id}
+                      className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                              {exam.title}
+                            </h3>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300">
+                              {exam.examType}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            {formatShortDate(exam.date)}
+                          </div>
+                        </div>
 
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={trendData} margin={{ top: 10, right: 20, left: -8, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
-                  <XAxis
-                    dataKey="label"
-                    padding={{ left: 20, right: 20 }}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                  />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} unit="%" />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: '1px solid #334155',
-                      backgroundColor: '#0f172a',
-                      color: '#f8fafc',
-                      fontSize: 12,
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="percentage"
-                    name="Overall %"
-                    stroke="#4F46E5"
-                    strokeWidth={3}
-                    dot={{ r: 5, fill: '#4F46E5' }}
-                    activeDot={{ r: 7 }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right tabular-nums">
+                            <div className="text-lg font-extrabold text-teal-600 dark:text-teal-400 leading-none">
+                              {summary.percentage}%
+                            </div>
+                            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                              {summary.totalObtained}/{summary.totalMax}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteExam(exam.id)}
+                            aria-label={`Delete exam ${exam.title}`}
+                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {exam.subjectMarks.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {exam.subjectMarks.map((m) => {
+                            const meta = SUBJECT_META[m.subject];
+                            const pct =
+                              m.maxMarks > 0 ? Math.round((m.obtained / m.maxMarks) * 100) : 0;
+                            return (
+                              <div
+                                key={m.subject}
+                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between text-xs"
+                              >
+                                <span className="font-bold truncate" style={{ color: meta.hex }}>
+                                  {meta.shortLabel}
+                                </span>
+                                <span className="font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                                  {m.obtained}/{m.maxMarks} ({pct}%)
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {exam.weakChapters.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            Mistake Chapters:
+                          </span>
+                          {exam.weakChapters.map((w) => (
+                            <span
+                              key={w}
+                              className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                            >
+                              {w}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {exam.notes && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 italic">
+                          &ldquo;{exam.notes}&rdquo;
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
-          <section className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-            <div className="mb-4">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                <Award className="w-4 h-4 text-amber-500" aria-hidden="true" />
-                Latest Exam by Subject
+          {/* RECOMMENDATIONS BASED ON MISTAKES */}
+          <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-3.5">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                RECOMMENDATIONS BASED ON MISTAKES
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {latestExam?.title} ({latestExam ? formatShortDate(latestExam.date) : ''})
-              </p>
             </div>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={latestSubjectBars} margin={{ top: 10, right: 8, left: -14, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
-                  <XAxis dataKey="subject" tick={{ fontSize: 11, fill: '#64748b' }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} unit="%" />
-                  <Tooltip
-                    formatter={(value: unknown) => [`${value}%`, 'Score']}
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: '1px solid #334155',
-                      backgroundColor: '#0f172a',
-                      color: '#f8fafc',
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="percent" radius={[8, 8, 0, 0]} isAnimationActive={false}>
-                    {latestSubjectBars.map((entry) => (
-                      <Cell key={entry.fullSubject} fill={entry.hex} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+
+            {recommendations.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-5 text-center">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Flag mistake chapters when logging an exam to get instant revision &amp; practice
+                  recommendations here.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2.5">
+                {recommendations.map((rec) => {
+                  const meta = SUBJECT_META[rec.subject];
+                  return (
+                    <li
+                      key={`${rec.subject}-${rec.chapterName}`}
+                      className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: meta.hex }}
+                          />
+                          <span
+                            className={`text-sm font-bold text-slate-900 dark:text-white truncate ${getChapterTextClass(
+                              rec.subject
+                            )}`}
+                          >
+                            {rec.chapterName}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span className="font-semibold" style={{ color: meta.hex }}>
+                            {rec.subject}
+                          </span>{' '}
+                          · Flagged {rec.count}× (latest: {rec.lastExamTitle})
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleTriggerRevision(rec)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          Schedule Revision
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onLogForChapter(rec.subject, rec.chapterId)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold"
+                        >
+                          Log Practice
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         </div>
-      )}
-
-      {/* Exam History List */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-          Recorded Exams ({sortedDesc.length})
-        </h2>
-
-        {sortedDesc.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            No exams logged yet. Add your first unit test or pre-board score above!
-          </div>
-        ) : (
-          sortedDesc.map((exam) => {
-            const summary = computeExamSummary(exam);
-            return (
-              <article
-                key={exam.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      {exam.title}
-                    </h3>
-                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <span>{exam.examType}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{formatShortDate(exam.date)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        {summary.totalObtained}/{summary.totalMax} marks
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="text-right tabular-nums">
-                      <span className="font-mono text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-                        {summary.percentage}%
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteExam(exam.id)}
-                      aria-label={`Delete exam ${exam.title}`}
-                      className="min-h-[38px] min-w-[38px] rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Subject Marks Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                  {exam.subjectMarks.map((mark) => {
-                    const meta = SUBJECT_META[mark.subject];
-                    const pct =
-                      mark.maxMarks > 0 ? Math.round((mark.obtained / mark.maxMarks) * 100) : 0;
-                    return (
-                      <div
-                        key={mark.subject}
-                        className={`p-3 rounded-xl border ${meta.pastelBg} ${meta.darkPastelBg} ${meta.borderClass}`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: meta.hex }}>
-                          <SubjectIcon subject={mark.subject} className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{meta.label}</span>
-                        </div>
-                        <div className="mt-1.5 font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">
-                          {mark.obtained}/{mark.maxMarks}
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-                          {pct}%
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {(exam.weakChapters.length > 0 || exam.notes) && (
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-xs">
-                    {exam.weakChapters.length > 0 && (
-                      <div className="text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold text-rose-600 dark:text-rose-400">
-                          Weak chapters to revise:{' '}
-                        </span>
-                        {exam.weakChapters.join(' · ')}
-                      </div>
-                    )}
-                    {exam.notes && (
-                      <p className="text-slate-600 dark:text-slate-400">{exam.notes}</p>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })
-        )}
-      </section>
+      </div>
     </div>
   );
 };

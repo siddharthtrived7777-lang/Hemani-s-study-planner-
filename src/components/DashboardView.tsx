@@ -54,10 +54,12 @@ interface DashboardViewProps {
   ) => void;
   onUpdateExamDate: (newDate: string) => void;
   onToggleFocusTask: (taskId: string) => void;
+  onDeleteFocusTask: (taskId: string) => void;
   onAddTomorrowGoal: (title: string, category: 'General' | Class10Subject) => void;
   onToggleTomorrowGoal: (goalId: string) => void;
   onDeleteTomorrowGoal: (goalId: string) => void;
   onCompleteRevision: (revisionId: string) => void;
+  onDeleteRevision: (revisionId: string) => void;
 }
 
 function getTimeBasedMessage(streakDays: number): string {
@@ -89,10 +91,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onUpdateExamDate,
   onToggleFocusTask,
+  onDeleteFocusTask,
   onAddTomorrowGoal,
   onToggleTomorrowGoal,
   onDeleteTomorrowGoal,
   onCompleteRevision,
+  onDeleteRevision,
 }) => {
   const todayIso = getTodayIso();
   const tomorrowIso = addDaysIso(todayIso, 1);
@@ -148,18 +152,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const carriedOverTodayGoals: TomorrowGoal[] = useMemo(
-    () => state.tomorrowGoals.filter((g) => !g.completed && g.targetDate <= todayIso),
+    () => (state.tomorrowGoals ?? []).filter((g) => g.targetDate <= todayIso),
     [state.tomorrowGoals, todayIso]
   );
 
   const upcomingTomorrowGoals: TomorrowGoal[] = useMemo(
-    () => state.tomorrowGoals.filter((g) => g.targetDate >= tomorrowIso),
+    () => (state.tomorrowGoals ?? []).filter((g) => g.targetDate >= tomorrowIso),
     [state.tomorrowGoals, tomorrowIso]
   );
 
-  const activeFocusTasks: FocusTask[] = state.focusTasks.filter((t) => !t.completed);
+  const allFocusTasks: FocusTask[] = state.focusTasks ?? [];
+  const activeFocusTasks: FocusTask[] = allFocusTasks.filter((t) => !t.completed);
+  const activeCarriedGoals: TomorrowGoal[] = carriedOverTodayGoals.filter((g) => !g.completed);
   const todayActiveCount =
-    activeFocusTasks.length + carriedOverTodayGoals.length + dueRevisions.length;
+    activeFocusTasks.length + activeCarriedGoals.length + dueRevisions.length;
+  const todayTotalDisplayCount =
+    allFocusTasks.length + carriedOverTodayGoals.length + dueRevisions.length;
   const tomorrowSetCount =
     upcomingTomorrowGoals.filter((g) => !g.completed).length + tomorrowRevisions.length;
 
@@ -257,7 +265,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
 
-            {todayActiveCount === 0 ? (
+            {todayTotalDisplayCount === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 px-4 py-6 text-center space-y-1">
                 <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
                   All tasks clear for today!
@@ -268,19 +276,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             ) : (
               <ul className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-                {dueRevisions.slice(0, 3).map((rev) => {
+                {dueRevisions.slice(0, 4).map((rev) => {
                   const meta = SUBJECT_META[rev.subject];
                   const isOverdue = rev.dueDate < todayIso;
                   return (
                     <li
                       key={rev.id}
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/60 dark:border-teal-800/50"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/60 dark:border-teal-800/50"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onCompleteRevision(rev.id)}
-                        className="flex items-start gap-2.5 text-left flex-1 min-w-0"
-                      >
+                      <div className="flex items-start gap-2.5 text-left flex-1 min-w-0">
                         <RotateCcw
                           className="w-4 h-4 mt-0.5 shrink-0 text-teal-600 dark:text-teal-400"
                           aria-hidden="true"
@@ -308,7 +312,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             )}
                           </div>
                         </div>
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onCompleteRevision(rev.id)}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 transition-colors"
+                          aria-label={`Mark revision ${rev.chapterName} done`}
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          Done
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRevision(rev.id)}
+                          aria-label={`Delete revision ${rev.chapterName}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -319,51 +342,95 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <li
                       key={goal.id}
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleTomorrowGoal(goal.id)}
-                        className="flex items-start gap-2.5 text-left flex-1 min-w-0"
-                      >
-                        <Circle
-                          className="w-4 h-4 mt-0.5 shrink-0 text-slate-400 hover:text-teal-600"
-                          aria-hidden="true"
-                        />
+                      <div className="flex items-start gap-2.5 text-left flex-1 min-w-0">
+                        {goal.completed ? (
+                          <CheckCircle2
+                            className="w-4 h-4 mt-0.5 shrink-0 text-emerald-500"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle
+                            className="w-4 h-4 mt-0.5 shrink-0 text-slate-400"
+                            aria-hidden="true"
+                          />
+                        )}
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                          <div
+                            className={`text-sm font-medium ${
+                              goal.completed
+                                ? 'line-through text-slate-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            } ${isSub ? getChapterTextClass(goal.category as Class10Subject) : ''}`}
+                          >
                             {goal.title}
                           </div>
-                          <div className="text-[11px] font-semibold mt-0.5" style={{ color: meta?.hex }}>
+                          <div
+                            className="text-[11px] font-semibold mt-0.5"
+                            style={{ color: meta?.hex ?? '#64748b' }}
+                          >
                             {goal.category} · Carried over
                           </div>
                         </div>
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleTomorrowGoal(goal.id)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            goal.completed
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                          aria-label={
+                            goal.completed
+                              ? `Undo completed goal ${goal.title}`
+                              : `Mark goal ${goal.title} done`
+                          }
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          {goal.completed ? 'Done ✓' : 'Done'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTomorrowGoal(goal.id)}
+                          aria-label={`Delete goal ${goal.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
 
-                {activeFocusTasks.slice(0, 3).map((task) => {
+                {allFocusTasks.slice(0, 6).map((task) => {
                   const meta = SUBJECT_META[task.subject];
                   return (
                     <li
                       key={task.id}
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleFocusTask(task.id)}
-                        className="flex items-start gap-2.5 text-left flex-1 min-w-0"
-                      >
-                        <Circle
-                          className="w-4 h-4 mt-0.5 shrink-0 text-slate-400 hover:text-teal-600"
-                          aria-hidden="true"
-                        />
+                      <div className="flex items-start gap-2.5 text-left flex-1 min-w-0">
+                        {task.completed ? (
+                          <CheckCircle2
+                            className="w-4 h-4 mt-0.5 shrink-0 text-emerald-500"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle
+                            className="w-4 h-4 mt-0.5 shrink-0 text-slate-400"
+                            aria-hidden="true"
+                          />
+                        )}
                         <div className="min-w-0">
                           <div
-                            className={`text-sm font-medium text-slate-900 dark:text-slate-100 ${getChapterTextClass(
-                              task.subject
-                            )}`}
+                            className={`text-sm font-medium ${
+                              task.completed
+                                ? 'line-through text-slate-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            } ${getChapterTextClass(task.subject)}`}
                           >
                             {task.title}
                           </div>
@@ -377,7 +444,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           </div>
                         </div>
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleFocusTask(task.id)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            task.completed
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                          aria-label={
+                            task.completed
+                              ? `Undo completed task ${task.title}`
+                              : `Mark task ${task.title} done`
+                          }
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          {task.completed ? 'Done ✓' : 'Done'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteFocusTask(task.id)}
+                          aria-label={`Delete task ${task.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -467,7 +561,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <li
                       key={rev.id}
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-100 dark:border-indigo-900/50"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-100 dark:border-indigo-900/50"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
@@ -487,6 +581,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </div>
                       </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onCompleteRevision(rev.id)}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 transition-colors"
+                          aria-label={`Mark revision ${rev.chapterName} done`}
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          Done
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRevision(rev.id)}
+                          aria-label={`Delete revision ${rev.chapterName}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -499,11 +612,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       key={goal.id}
                       className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleTomorrowGoal(goal.id)}
-                        className="flex items-start gap-2 text-left flex-1 min-w-0"
-                      >
+                      <div className="flex items-start gap-2 text-left flex-1 min-w-0">
                         {goal.completed ? (
                           <CheckCircle2 className="w-4 h-4 mt-0.5 text-emerald-500 shrink-0" />
                         ) : (
@@ -526,15 +635,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {goal.category}
                           </span>
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTomorrowGoal(goal.id)}
-                        aria-label={`Delete tomorrow goal ${goal.title}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleTomorrowGoal(goal.id)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            goal.completed
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                          aria-label={
+                            goal.completed
+                              ? `Undo completed tomorrow goal ${goal.title}`
+                              : `Mark tomorrow goal ${goal.title} done`
+                          }
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          {goal.completed ? 'Done ✓' : 'Done'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTomorrowGoal(goal.id)}
+                          aria-label={`Delete tomorrow goal ${goal.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

@@ -28,8 +28,10 @@ export function addDaysIso(baseIso: string, days: number): string {
 }
 
 export function daysBetweenIso(startIso: string, endIso: string): number {
+  if (!startIso || !endIso) return 0;
   const [y1, m1, d1] = startIso.split('-').map(Number);
   const [y2, m2, d2] = endIso.split('-').map(Number);
+  if ([y1, m1, d1, y2, m2, d2].some((n) => !n || Number.isNaN(n))) return 0;
   const t1 = Date.UTC(y1, m1 - 1, d1);
   const t2 = Date.UTC(y2, m2 - 1, d2);
   return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
@@ -200,10 +202,11 @@ export interface ExamSummary {
 }
 
 export function computeExamSummary(exam: ExamScorecard): ExamSummary {
-  const sumObt = exam.subjectMarks.reduce((s, m) => s + Number(m.obtained || 0), 0);
-  const sumMax = exam.subjectMarks.reduce((s, m) => s + Number(m.maxMarks || 0), 0);
-  const totalObtained = sumMax > 0 ? sumObt : Number(exam.achievedMarks || 0);
-  const totalMax = sumMax > 0 ? sumMax : Number(exam.maxMarks || 0);
+  const marks = Array.isArray(exam?.subjectMarks) ? exam.subjectMarks : [];
+  const sumObt = marks.reduce((s, m) => s + Number(m.obtained || 0), 0);
+  const sumMax = marks.reduce((s, m) => s + Number(m.maxMarks || 0), 0);
+  const totalObtained = sumMax > 0 ? sumObt : Number(exam?.achievedMarks || 0);
+  const totalMax = sumMax > 0 ? sumMax : Number(exam?.maxMarks || 0);
   const percentage = totalMax > 0 ? Math.round((totalObtained / totalMax) * 1000) / 10 : 0;
   return { totalObtained, totalMax, percentage };
 }

@@ -31,6 +31,7 @@ import {
   RoadmapPlan,
   StudyEntry,
   StudyPlannerState,
+  TomorrowGoal,
 } from './types';
 import { DEFAULT_CLASS10_CHAPTERS, getTodayIso } from './data/class10Data';
 import {
@@ -48,6 +49,7 @@ import {
   exportPlannerJson,
   loadPlannerState,
   parseImportedPlannerJson,
+  resetFreshKeepExams,
   resetToDemoState,
   resetToEmptyState,
   savePlannerState,
@@ -67,6 +69,59 @@ interface NavItem {
   id: AppTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+}
+
+class TabErrorBoundary extends React.Component<
+  { tabKey: string; onResetToDashboard: () => void; children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { tabKey: string; onResetToDashboard: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error.' };
+  }
+
+  componentDidUpdate(prevProps: { tabKey: string }) {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-xl mx-auto my-10 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 p-6 text-center space-y-3 shadow-sm">
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+            Something went wrong loading this page
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{this.state.message}</p>
+          <div className="flex justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                this.props.onResetToDashboard();
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+            >
+              Go to Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 const SIDEBAR_ITEMS: NavItem[] = [
@@ -94,7 +149,6 @@ export default function App() {
     subject?: Class10Subject;
     chapterId?: string;
   }>({});
-  const [examsAutoOpenAdd, setExamsAutoOpenAdd] = useState(false);
 
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -158,13 +212,20 @@ export default function App() {
     if (tab === 'log') {
       setLogPrefill({ subject: opts?.subject, chapterId: opts?.chapterId });
     }
-    setExamsAutoOpenAdd(Boolean(tab === 'exams' && opts?.openAddExam));
     setActiveTab(tab);
     setDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // ==================== HANDLERS ====================
+
+  const handleUpdateExamDate = (newDate: string) => {
+    setState((prev) => ({ ...prev, examDate: newDate }));
+  };
+
+  const handleUpdateWeeklyTarget = (hours: number) => {
+    setState((prev) => ({ ...prev, weeklyTargetHours: hours }));
+  };
 
   const handleSaveSession = (
     entryInput: Omit<StudyEntry, 'id' | 'createdAt'>,
@@ -179,7 +240,10 @@ export default function App() {
 
     setState((prev) => {
       const nextStatuses = { ...prev.chapterStatuses };
-      if (!nextStatuses[entryInput.chapterId] || nextStatuses[entryInput.chapterId] === 'not_started') {
+      if (
+        !nextStatuses[entryInput.chapterId] ||
+        nextStatuses[entryInput.chapterId] === 'not_started'
+      ) {
         nextStatuses[entryInput.chapterId] = 'in_progress';
       }
 
@@ -275,7 +339,7 @@ export default function App() {
       ...prev,
       exams: [newExam, ...prev.exams],
     }));
-    setExamsAutoOpenAdd(false);
+    showToast('Exam scorecard saved.');
   };
 
   const handleDeleteExam = (examId: string) => {
@@ -310,6 +374,38 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       focusTasks: prev.focusTasks.filter((t) => t.id !== taskId),
+    }));
+  };
+
+  const handleAddTomorrowGoal = (title: string, category: 'General' | Class10Subject) => {
+    const tomorrowIso = addDaysIso(todayIso, 1);
+    const goal: TomorrowGoal = {
+      id: `tgoal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      title: title.trim(),
+      category,
+      targetDate: tomorrowIso,
+      completed: false,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      tomorrowGoals: [goal, ...(prev.tomorrowGoals ?? [])],
+    }));
+  };
+
+  const handleToggleTomorrowGoal = (goalId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tomorrowGoals: (prev.tomorrowGoals ?? []).map((g) =>
+        g.id === goalId ? { ...g, completed: !g.completed } : g
+      ),
+    }));
+  };
+
+  const handleDeleteTomorrowGoal = (goalId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tomorrowGoals: (prev.tomorrowGoals ?? []).filter((g) => g.id !== goalId),
     }));
   };
 
@@ -401,7 +497,7 @@ export default function App() {
   };
 
   const handleHamburgerClick = () => {
-    if (window.innerWidth >= 1024) {
+    if (window.innerWidth >= 768) {
       setDesktopSidebarOpen((v) => !v);
     } else {
       setDrawerOpen((v) => !v);
@@ -429,7 +525,7 @@ export default function App() {
           type="button"
           onClick={() => setDrawerOpen(false)}
           aria-label="Close navigation menu"
-          className="lg:hidden min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800"
+          className="md:hidden min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800"
         >
           <X className="w-5 h-5" aria-hidden="true" />
         </button>
@@ -473,8 +569,8 @@ export default function App() {
         })}
       </nav>
 
-      {/* Bottom Controls: APPEARANCE, DATABASE BACKUP, RESET APPLICATION */}
-      <div className="p-4 border-t border-slate-800/90 space-y-4">
+      {/* Bottom Controls: APPEARANCE, DATABASE BACKUP, RESET APPLICATION, OFFLINE SYNC */}
+      <div className="p-4 border-t border-slate-800/90 space-y-3.5">
         {/* APPEARANCE */}
         <div className="space-y-1.5">
           <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 px-1">
@@ -483,7 +579,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setState((prev) => ({ ...prev, darkMode: !prev.darkMode }))}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 flex items-center justify-between transition-colors"
+            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 flex items-center justify-between transition-colors"
           >
             <span className="flex items-center gap-2">
               {state.darkMode ? (
@@ -505,7 +601,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleExportBackup}
-              className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-teal-400" aria-hidden="true" />
               Export
@@ -513,7 +609,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Upload className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
               Import
@@ -522,18 +618,37 @@ export default function App() {
         </div>
 
         {/* RESET APPLICATION */}
-        <div>
+        <div className="space-y-1.5">
+          <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 px-1">
+            RESET APPLICATION
+          </div>
           <button
             type="button"
             onClick={() => {
               setShowResetDialog(true);
               setDrawerOpen(false);
             }}
-            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-900/80 text-xs font-extrabold uppercase tracking-wider text-rose-300 inline-flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-900/80 text-xs font-extrabold text-rose-300 inline-flex items-center justify-center gap-1.5 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            RESET APPLICATION
+            Reset Days &amp; Hours
           </button>
+        </div>
+
+        {/* LOCAL OFFLINE SYNC STATUS */}
+        <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2.5 space-y-1">
+          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-teal-400">
+            <span className="inline-flex items-center gap-1.5">
+              <CloudCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              OFFLINE STORAGE SYNC
+            </span>
+            <span className="tabular-nums text-slate-400">
+              {state.entries.length} logs · {state.exams.length} exams
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            Saved automatically on this device. Use Export/Import above to move backups.
+          </p>
         </div>
       </div>
     </div>
@@ -551,7 +666,7 @@ export default function App() {
       />
 
       {/* STICKY NAVY TOP BAR */}
-      <header className="sticky top-0 z-30 h-14 bg-[#0f172a] text-white border-b border-slate-800 shadow-xs px-3.5 sm:px-5 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 h-14 bg-[#0f172a] text-white border-b border-slate-800 shadow-xs px-3.5 sm:px-5 flex items-center justify-between gap-2 print:hidden">
         <button
           type="button"
           onClick={() => navigateTo('dashboard')}
@@ -566,10 +681,12 @@ export default function App() {
         </button>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Cloud Sync-Status Icon (Offline-first saved on device) */}
+          {/* Sync-Status Icon (Offline-first saved on device) */}
           <button
             type="button"
-            onClick={() => showToast('Offline-first sync active — all changes saved automatically.')}
+            onClick={() =>
+              showToast('Offline-first storage active — all changes saved automatically on device.')
+            }
             aria-label="Sync status: Saved offline on device"
             title="Offline-first sync active — saved locally"
             className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-teal-400 hover:bg-slate-800 transition-colors"
@@ -603,18 +720,16 @@ export default function App() {
         </div>
       </header>
 
-      {/* BODY LAYOUT: Dark Sidebar Drawer + Main Content */}
+      {/* BODY LAYOUT: Permanent Dark Sidebar on Tablet/Desktop (md+) + Drawer on Phone */}
       <div className="flex-1 flex min-h-0">
-        {/* Desktop Persistent Dark Sidebar (toggleable via hamburger) */}
         {desktopSidebarOpen && (
-          <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-800 sticky top-14 h-[calc(100vh-3.5rem)]">
+          <aside className="hidden md:block w-64 shrink-0 border-r border-slate-800 sticky top-14 h-[calc(100vh-3.5rem)] print:hidden">
             {sidebarContent}
           </aside>
         )}
 
-        {/* Mobile Slide-Out Dark Sidebar Drawer */}
         {drawerOpen && (
-          <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div className="md:hidden fixed inset-0 z-50 flex">
             <div
               className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs"
               onClick={() => setDrawerOpen(false)}
@@ -627,24 +742,34 @@ export default function App() {
         )}
 
         {/* Main Screen Container */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 py-5">
+        <main className="flex-1 min-w-0 px-4 sm:px-6 py-5 flex flex-col">
           {statusNotice && (
             <div
               role="status"
-              className="max-w-3xl mx-auto mb-4 px-4 py-2.5 rounded-xl bg-teal-600 text-white text-xs sm:text-sm font-semibold shadow-sm"
+              className="max-w-5xl w-full mx-auto mb-4 px-4 py-2.5 rounded-xl bg-teal-600 text-white text-xs sm:text-sm font-semibold shadow-sm"
             >
               {statusNotice}
             </div>
           )}
 
+          <div className="flex-1">
+            <TabErrorBoundary
+              tabKey={activeTab}
+              onResetToDashboard={() => navigateTo('dashboard')}
+            >
+
           {activeTab === 'dashboard' && (
             <DashboardView
               state={state}
               onNavigate={navigateTo}
-              onUpdateExamDate={(newDate) =>
-                setState((prev) => ({ ...prev, examDate: newDate }))
-              }
+              onUpdateExamDate={handleUpdateExamDate}
               onToggleFocusTask={handleToggleFocusTask}
+              onDeleteFocusTask={handleDeleteFocusTask}
+              onAddTomorrowGoal={handleAddTomorrowGoal}
+              onToggleTomorrowGoal={handleToggleTomorrowGoal}
+              onDeleteTomorrowGoal={handleDeleteTomorrowGoal}
+              onCompleteRevision={handleCompleteRevision}
+              onDeleteRevision={handleDeleteRevision}
             />
           )}
 
@@ -652,6 +777,9 @@ export default function App() {
             <LogStudySessionView
               chapters={state.chapters}
               entries={state.entries}
+              examDate={state.examDate}
+              todayIso={todayIso}
+              onUpdateExamDate={handleUpdateExamDate}
               initialSubject={logPrefill.subject}
               initialChapterId={logPrefill.chapterId}
               onSaveSession={handleSaveSession}
@@ -663,16 +791,23 @@ export default function App() {
             <RoadmapView
               chapters={state.chapters}
               chapterStatuses={state.chapterStatuses}
+              entries={state.entries}
               examDate={state.examDate}
               todayIso={todayIso}
+              weeklyTargetHours={state.weeklyTargetHours}
               suggestedWeakSubjects={analytics.suggestedWeakSubjects}
               savedRoadmap={state.savedRoadmap}
               streak={streak.currentStreak}
               recentSubject={state.entries[0]?.subject}
+              onUpdateExamDate={handleUpdateExamDate}
+              onUpdateWeeklyTarget={handleUpdateWeeklyTarget}
               onSaveRoadmap={(plan: RoadmapPlan) =>
                 setState((prev) => ({ ...prev, savedRoadmap: plan }))
               }
               onAddBlockToFocus={handleAddFocusTask}
+              onLogSessionFromBlock={(sub, chId) =>
+                navigateTo('log', { subject: sub, chapterId: chId })
+              }
             />
           )}
 
@@ -680,7 +815,9 @@ export default function App() {
             <RevisionsView
               buckets={revisionBuckets}
               chapters={state.chapters}
+              examDate={state.examDate}
               todayIso={todayIso}
+              onUpdateExamDate={handleUpdateExamDate}
               onCompleteRevision={handleCompleteRevision}
               onSnoozeRevision={handleSnoozeRevision}
               onDeleteRevision={handleDeleteRevision}
@@ -692,7 +829,12 @@ export default function App() {
             <SyllabusView
               chapters={state.chapters}
               chapterStatuses={state.chapterStatuses}
+              entries={state.entries}
+              revisions={state.revisions}
+              examDate={state.examDate}
+              todayIso={todayIso}
               selectedSubject={syllabusSubjectFilter}
+              onUpdateExamDate={handleUpdateExamDate}
               onSelectSubject={setSyllabusSubjectFilter}
               onCycleStatus={handleCycleChapterStatus}
               onLogChapter={(ch) =>
@@ -705,6 +847,14 @@ export default function App() {
           {activeTab === 'analytics' && (
             <AnalyticsView
               analytics={analytics}
+              entries={state.entries}
+              chapters={state.chapters}
+              examDate={state.examDate}
+              todayIso={todayIso}
+              dailyGoalMinutes={state.dailyGoalMinutes}
+              weeklyTargetHours={state.weeklyTargetHours}
+              onUpdateExamDate={handleUpdateExamDate}
+              onUpdateWeeklyTarget={handleUpdateWeeklyTarget}
               onLogWeakChapter={(sub, chName) => {
                 const match = state.chapters.find(
                   (c) => c.subject === sub && c.name.toLowerCase() === chName.toLowerCase()
@@ -717,9 +867,16 @@ export default function App() {
           {activeTab === 'exams' && (
             <ExamsView
               exams={state.exams}
-              autoOpenAdd={examsAutoOpenAdd}
+              chapters={state.chapters}
+              examDate={state.examDate}
+              todayIso={todayIso}
+              onUpdateExamDate={handleUpdateExamDate}
               onAddExam={handleAddExam}
               onDeleteExam={handleDeleteExam}
+              onScheduleChapterRevisions={handleScheduleChapterRevision}
+              onLogForChapter={(sub, chId) =>
+                navigateTo('log', { subject: sub, chapterId: chId })
+              }
             />
           )}
 
@@ -729,6 +886,9 @@ export default function App() {
               chapterStatuses={state.chapterStatuses}
               entries={state.entries}
               revisions={state.revisions}
+              examDate={state.examDate}
+              todayIso={todayIso}
+              onUpdateExamDate={handleUpdateExamDate}
               onCycleStatus={handleCycleChapterStatus}
               onLogForChapter={(sub, chId) =>
                 navigateTo('log', { subject: sub, chapterId: chId })
@@ -739,6 +899,10 @@ export default function App() {
           {activeTab === 'focus' && (
             <TodaysFocusView
               focusTasks={state.focusTasks}
+              entries={state.entries}
+              examDate={state.examDate}
+              todayIso={todayIso}
+              onUpdateExamDate={handleUpdateExamDate}
               onAddFocusTask={handleAddFocusTask}
               onToggleFocusTask={handleToggleFocusTask}
               onDeleteFocusTask={handleDeleteFocusTask}
@@ -749,7 +913,10 @@ export default function App() {
           {activeTab === 'chapters' && (
             <ManageChaptersView
               chapters={state.chapters}
+              examDate={state.examDate}
+              todayIso={todayIso}
               initialSubject={manageChaptersSubject}
+              onUpdateExamDate={handleUpdateExamDate}
               onAddChapter={handleAddChapter}
               onRenameChapter={handleRenameChapter}
               onReorderChapter={handleReorderChapter}
@@ -758,6 +925,18 @@ export default function App() {
               onBackToSyllabus={() => navigateTo('syllabus')}
             />
           )}
+            </TabErrorBoundary>
+          </div>
+
+          {/* Page Footer */}
+          <footer className="max-w-6xl w-full mx-auto mt-8 pt-4 pb-2 border-t border-slate-200/80 dark:border-slate-800/80 text-center print:hidden">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Developed by{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-200">
+                Siddharth Trivedi
+              </span>
+            </p>
+          </footer>
         </main>
       </div>
 
@@ -775,7 +954,7 @@ export default function App() {
                 id="reset-dialog-title"
                 className="text-base font-bold text-slate-900 dark:text-white"
               >
-                Reset Application Data
+                Reset Days &amp; Hours
               </h2>
               <button
                 type="button"
@@ -787,10 +966,32 @@ export default function App() {
               </button>
             </div>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              Choose whether to restore the sample Class 10 demo dataset or clear all sessions and
-              start completely fresh with 0 entries.
+              Clear study sessions, goals, revisions, and chapter progress while keeping your Exam
+              Scorecards safe — or reset everything completely.
             </p>
             <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setState((prev) => resetFreshKeepExams(prev));
+                  setShowResetDialog(false);
+                  showToast('Fresh start complete — all Exam Scorecards preserved.');
+                }}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold"
+              >
+                Clear All Study Data (Keep Exam Scores)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setState(resetToEmptyState());
+                  setShowResetDialog(false);
+                  showToast('Cleared all study data and exam scorecards.');
+                }}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold"
+              >
+                Clear Everything (Including Exam Scores)
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -798,20 +999,9 @@ export default function App() {
                   setShowResetDialog(false);
                   showToast('Restored Class 10 sample demo data.');
                 }}
-                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold"
+                className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold"
               >
-                Restore Sample Demo Data
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setState(resetToEmptyState());
-                  setShowResetDialog(false);
-                  showToast('Started fresh with 0 study sessions.');
-                }}
-                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold"
-              >
-                Clear All Data (Start at 0 days)
+                Load Sample Demo Data
               </button>
               <button
                 type="button"

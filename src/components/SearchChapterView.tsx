@@ -3,6 +3,7 @@ import { CheckCircle2, Circle, Clock, Plus, Search } from 'lucide-react';
 import { Chapter, ChapterStatus, Class10Subject, RevisionTask, StudyEntry } from '../types';
 import { SUBJECTS, SUBJECT_META } from '../data/class10Data';
 import { formatMinutes } from '../utils/studyEngine';
+import { PageHeader } from './PageHeader';
 import { SubjectIcon, getChapterTextClass } from './SubjectIcon';
 
 interface SearchChapterViewProps {
@@ -10,6 +11,9 @@ interface SearchChapterViewProps {
   chapterStatuses: Record<string, ChapterStatus>;
   entries: StudyEntry[];
   revisions: RevisionTask[];
+  examDate: string;
+  todayIso: string;
+  onUpdateExamDate: (newDate: string) => void;
   onCycleStatus: (chapterId: string) => void;
   onLogForChapter: (subject: Class10Subject, chapterId: string) => void;
 }
@@ -19,6 +23,9 @@ export const SearchChapterView: React.FC<SearchChapterViewProps> = ({
   chapterStatuses,
   entries,
   revisions,
+  examDate,
+  todayIso,
+  onUpdateExamDate,
   onCycleStatus,
   onLogForChapter,
 }) => {
@@ -64,16 +71,14 @@ export const SearchChapterView: React.FC<SearchChapterViewProps> = ({
   }, [chapters, query, subjectFilter]);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5 pb-8">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Search Chapter
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-          Instant Class 10 chapter finder across English, Science, Maths, संस्कृतम्, ગુજરાતી &amp;
-          Social Science
-        </p>
-      </div>
+    <div className="max-w-5xl mx-auto space-y-5 pb-10">
+      <PageHeader
+        title="Search Chapter"
+        subtitle="Instant Class 10 chapter finder across English, Science, Maths, संस्कृतम्, ગુજરાતી & Social Science"
+        examDate={examDate}
+        todayIso={todayIso}
+        onUpdateExamDate={onUpdateExamDate}
+      />
 
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">
         <div className="relative">

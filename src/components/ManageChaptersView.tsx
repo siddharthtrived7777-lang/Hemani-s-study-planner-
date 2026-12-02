@@ -12,11 +12,15 @@ import {
 } from 'lucide-react';
 import { BoardType, Chapter, Class10Subject } from '../types';
 import { SUBJECTS, SUBJECT_META } from '../data/class10Data';
+import { PageHeader } from './PageHeader';
 import { SubjectIcon, getChapterTextClass } from './SubjectIcon';
 
 interface ManageChaptersViewProps {
   chapters: Chapter[];
+  examDate: string;
+  todayIso: string;
   initialSubject?: Class10Subject;
+  onUpdateExamDate: (newDate: string) => void;
   onAddChapter: (input: {
     name: string;
     subtitle?: string;
@@ -38,7 +42,10 @@ interface ManageChaptersViewProps {
 
 export const ManageChaptersView: React.FC<ManageChaptersViewProps> = ({
   chapters,
+  examDate,
+  todayIso,
   initialSubject = 'Science',
+  onUpdateExamDate,
   onAddChapter,
   onRenameChapter,
   onReorderChapter,
@@ -107,58 +114,58 @@ export const ManageChaptersView: React.FC<ManageChaptersViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <button
-            type="button"
-            onClick={onBackToSyllabus}
-            className="mb-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            Back to Syllabus Tracker
-          </button>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Manage Chapters</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Add, rename, reorder, or remove chapters for any subject to match your school textbook.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {confirmReset ? (
-            <div className="flex items-center gap-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
-              <span className="text-xs font-medium text-amber-800 dark:text-amber-200">
-                Restore default {subject} list?
-              </span>
+    <div className="max-w-5xl mx-auto space-y-5 pb-10">
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={onBackToSyllabus}
+          className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline inline-flex items-center gap-1"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          Back to Syllabus Tracker
+        </button>
+        <PageHeader
+          title="Manage Chapters"
+          subtitle="Add, rename, reorder, or remove chapters for any subject to match your school textbook."
+          examDate={examDate}
+          todayIso={todayIso}
+          onUpdateExamDate={onUpdateExamDate}
+          rightSlot={
+            confirmReset ? (
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
+                <span className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  Restore default {subject} list?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetSubjectChapters(subject);
+                    setConfirmReset(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2 py-1 rounded-lg text-xs text-slate-600 dark:text-slate-300"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={() => {
-                  onResetSubjectChapters(subject);
-                  setConfirmReset(false);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+                onClick={() => setConfirmReset(true)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                Confirm
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Reset {meta.shortLabel} Defaults
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="px-2 py-1 rounded-lg text-xs text-slate-600 dark:text-slate-300"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset {meta.shortLabel} Defaults
-            </button>
-          )}
-        </div>
+            )
+          }
+        />
       </div>
 
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
