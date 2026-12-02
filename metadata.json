@@ -1,0 +1,6 @@
+{
+  "name": "Hemani's Class 10 Study Planner",
+  "description": "Personal Class 10 (NCERT & GSEB) study planner with syllabus tracking, spaced revisions, exam scorecard, analytics, live timer, and AI study roadmap.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

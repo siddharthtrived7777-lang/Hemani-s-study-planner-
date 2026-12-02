@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --border-hairline: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Class 10 6-subject colour palette */
+  --accent-brand: #4f46e5;
+  --accent-brand-soft: #eef2ff;
+  --subject-english: #9333ea;
+  --subject-science: #16a34a;
+  --subject-mathematics: #2563eb;
+  --subject-sanskrit: #ea580c;
+  --subject-gujarati: #db2777;
+  --subject-social: #0d9488;
+}
+
+.dark {
+  --surface-canvas: #0b1120;
+  --surface-card: #111827;
+  --surface-subtle: #1e293b;
+  --border-hairline: #1f2937;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --accent-brand: #818cf8;
+  --accent-brand-soft: rgba(99, 102, 241, 0.16);
+  --subject-english: #c084fc;
+  --subject-science: #4ade80;
+  --subject-mathematics: #60a5fa;
+  --subject-sanskrit: #fb923c;
+  --subject-gujarati: #f472b6;
+  --subject-social: #2dd4bf;
+}
+
+@layer base {
+  html {
+    font-family: 'DM Sans', 'Noto Sans Gujarati', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Gujarati', 'Noto Sans Devanagari', system-ui, sans-serif;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.font-gujarati {
+  font-family: 'Noto Sans Gujarati', 'DM Sans', sans-serif;
+  line-height: 1.55;
+}
+
+.font-devanagari {
+  font-family: 'Noto Sans Devanagari', 'DM Sans', sans-serif;
+  line-height: 1.55;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+}
+
+/* Clean A4 printing for AI Study Roadmap */
+@media print {
+  header,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  main {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
